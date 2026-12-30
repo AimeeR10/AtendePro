@@ -71,7 +71,49 @@ if(!org)return;const oid=org.id;
 if(page==='channel'){if(member.role!=='owner'){main.innerHTML='<p>Apenas o administrador pode configurar o WhatsApp.</p>';return;}main.innerHTML='<h1>Conectar WhatsApp</h1><div class="panel"><p>Informe o ID do número e o token de acesso da API oficial da Meta. O token não será exibido após salvar.</p><form id="channelForm"><label>ID do número de telefone</label><input name="phone_id" required pattern="[0-9]+"><label>Token de acesso</label><input name="token" type="password" required autocomplete="off"><div class="actions"><button type="submit">Salvar conexão</button></div></form></div>';form('channelForm',async f=>{await api('channel',{org:oid,...f});document.querySelector('#channelForm').reset();note('Conexão salva')});return;}
 if(page==='contacts'){const cs=await select('ap_contacts',['org_id',oid]);main.innerHTML='<h1>Contatos</h1><div class="panel"><table><tr><th>Nome</th><th>Telefone</th></tr>'+cs.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td></tr>`).join('')+'</table></div>';return;}
 if(page==='team'){const ms=await select('ap_members',['org_id',oid]);main.innerHTML='<h1>Equipe</h1><div class="panel">'+ms.map(m=>`<p>${esc(m.name)} · ${esc(m.role)}</p>`).join('')+'</div>'+(member.role==='owner'?'<div class="panel"><h3>Vincular colaborador</h3><p>O colaborador deve criar e confirmar uma conta primeiro, sem criar transportadora.</p><form id="agent"><label>E-mail</label><input name="email" type="email" required><label>Nome</label><input name="name" required><button type="submit">Vincular</button></form></div>':'');form('agent',async f=>{await rpc('ap_add_agent',{o:oid,email_input:f.email,display_name:f.name});await content()});return;}
-if(page==='billing'){const ps=await select('ap_payments',['org_id',oid]);main.innerHTML=`<h1>Assinatura</h1><div class="panel"><p>Plano: ${esc(org.plan)} · ${esc(org.status)}</p>${member.role==='owner'?'<button id="pay">Assinar via Mercado Pago</button>':''}${ps.map(p=>`<p>${esc(p.status)} · R$ ${esc(p.amount)}</p>`).join('')}</div>`;bind('pay',async()=>{const r=await api('billing',{org:oid});location.href=r.url});return;}
+if(page==='billing'){
+  const ps=await select('ap_payments',['org_id',oid]);
+
+  main.innerHTML=`
+    <h1>Assinatura</h1>
+
+    <div class="panel">
+      <h2>Plano contratado</h2>
+
+      <p>Plano: ${esc(org.plan)}</p>
+
+      <p>Status: ${esc(org.status)}</p>
+
+      <p>Vencimento: ${esc(org.due_date||'Não definido')}</p>
+
+      ${member.role==='owner'?`
+        <button id="pay">
+          Assinar via Asaas
+        </button>
+      `:''}
+    </div>
+
+    <div class="panel">
+      <h2>Histórico de pagamentos</h2>
+
+      ${ps.length?ps.map(p=>`
+        <p>
+          ${esc(p.status)} ·
+          ${Number(p.amount).toLocaleString('pt-BR',{
+            style:'currency',
+            currency:'BRL'
+          })}
+        </p>
+      `).join(''):'<p>Nenhum pagamento registrado.</p>'}
+    </div>
+  `;
+
+  bind('pay',()=>{
+    note('Integração de cobrança Asaas em configuração.');
+  });
+
+  return;
+}
 if(page==='inbox'){await inbox()}}
 async function inbox(){const main=document.querySelector('#main');if(!main||!org)return;const oid=org.id;const [cs,chs,ms]=await Promise.all([select('ap_contacts',['org_id',oid]),select('ap_chats',['org_id',oid]),select('ap_members',['org_id',oid])]);cache={cs,chs,ms};chs.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));const c=chs.find(x=>x.id===chat);main.innerHTML=`<h1>Atendimentos</h1><div class="inbox"><div class="panel chatlist"><h3>Conversas</h3>${chs.length?chs.map(x=>{const p=cs.find(y=>y.id===x.contact_id);return `<button data-chat="${x.id}">${esc(p?.name||p?.phone)}<br><span class="pill">${esc(names[x.status])}</span></button>`}).join(''):'<p class="muted">Nenhuma conversa recebida.</p>'}</div><div class="panel" id="detail">${c?'<h3>'+esc(cs.find(x=>x.id===c.contact_id)?.name)+'</h3><p>'+esc(names[c.status])+'</p><div class="actions"><button id="take">Assumir</button><button class="alt" id="resolve">Resolvido</button><button class="alt" id="finish">Finalizar</button><button class="alt" id="reopen">Reabrir</button></div><label>Transferir para</label><select id="target">'+ms.map(m=>`<option value="${m.user_id}">${esc(m.name)}</option>`).join('')+'</select><button class="alt" id="transfer">Transferir</button><div class="messages" id="messages"></div><form id="sendform"><textarea name="body" placeholder="Escreva a mensagem" required maxlength="4096"></textarea><button type="submit">Enviar WhatsApp</button></form>':'<p class="muted">Selecione uma conversa.</p>'}</div></div>`;
 main.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>{chat=b.dataset.chat;inbox().catch(e=>note(e.message))});if(!c)return;
