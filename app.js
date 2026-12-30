@@ -11,7 +11,58 @@ function authLayout(title,subtitle,body){return `<div class="auth-layout"><secti
 function auth(mode='login'){page=mode;const titles={login:'Bem-vindo de volta',signup:'Criar conta',reset:'Recuperar senha',newpass:'Definir nova senha'};const subtitles={login:'Entre com suas credenciais para acessar o painel.',signup:'Cadastre o responsável para criar o painel da transportadora.',reset:'Informe seu e-mail para receber o link de recuperação.',newpass:'Escolha uma nova senha para sua conta.'};app.innerHTML=authLayout(titles[mode],subtitles[mode],`<form id="auth" class="auth-form">${mode==='signup'?'<label for="auth-name">Nome do responsável</label><input id="auth-name" name="name" autocomplete="name" required placeholder="Seu nome completo">':''}${mode!=='newpass'?'<label for="auth-email">E-mail</label><input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="seu@email.com">':''}${mode!=='reset'?'<label for="auth-password">Senha</label><div class="password-wrap"><input id="auth-password" name="password" type="password" autocomplete="'+(mode==='login'?'current-password':'new-password')+'" minlength="8" required placeholder="Mínimo de 8 caracteres"><button type="button" id="toggle-pass" aria-label="Mostrar senha">Mostrar</button></div>':''}${mode==='login'?'<div class="forgot"><button type="button" id="reset" class="link-btn">Esqueci minha senha</button></div>':''}<button class="primary-auth" type="submit">${mode==='login'?'Entrar no painel':mode==='signup'?'Criar conta':mode==='reset'?'Enviar link de recuperação':'Salvar nova senha'}</button></form><div class="auth-bottom">${mode==='login'?'Nova transportadora? <button class="link-btn" id="signup">Criar conta</button>':'<button class="link-btn" id="login">Voltar ao login</button>'}</div>`);
 bind('toggle-pass',()=>{const p=document.getElementById('auth-password'),b=document.getElementById('toggle-pass');p.type=p.type==='password'?'text':'password';b.textContent=p.type==='password'?'Mostrar':'Ocultar';b.setAttribute('aria-label',b.textContent+' senha')});bind('signup',()=>auth('signup'));bind('reset',()=>auth('reset'));bind('login',()=>auth());form('auth',async f=>{let r;if(mode==='login'){r=await sb.auth.signInWithPassword({email:f.email,password:f.password});if(r.error)throw r.error;await start();}else if(mode==='signup'){r=await sb.auth.signUp({email:f.email,password:f.password,options:{data:{full_name:f.name},emailRedirectTo:location.origin}});if(r.error)throw r.error;if(r.data.session)await start();else{auth();note('Confira seu e-mail para confirmar a conta.');}}else if(mode==='reset'){r=await sb.auth.resetPasswordForEmail(f.email,{redirectTo:location.origin});if(r.error)throw r.error;note('Se a conta existir, você receberá um link.');}else{r=await sb.auth.updateUser({password:f.password});if(r.error)throw r.error;note('Senha atualizada');await start();}})}
 async function start(){const r=await sb.auth.getSession();session=r.data.session;if(!session){auth();return;}const uid=session.user.id;admin=await rpc('ap_is_admin',{});const ms=await select('ap_members',['user_id',uid]);member=ms[0];if(!member){if(admin){org=null;page='admin';await render();return;}provision();return;}const os=await select('ap_org',['id',member.org_id]);org=os[0];if(!org||org.status==='blocked'||(org.status==='trial'&&org.trial_end&&org.trial_end<new Date().toISOString().slice(0,10))||(org.status==='active'&&org.due_date&&org.due_date<new Date().toISOString().slice(0,10))){app.innerHTML='<div class="auth"><h2>Empresa bloqueada</h2><p>Entre em contato com o administrador.</p><button id="logout">Sair</button></div>';bind('logout',logout);return;}page='inbox';await render()}
-function provision(){app.innerHTML='<div class="auth"><div class="brand">AtendePro</div><h2>Cadastrar transportadora</h2><p>Se você é colaborador, peça ao administrador para vincular sua conta antes de criar uma empresa.</p><form id="prov"><label>Nome da transportadora</label><input name="company" required><button type="submit">Criar painel</button></form><div class="actions"><button class="alt" id="logout">Sair</button></div></div>';bind('logout',logout);form('prov',async f=>{await rpc('ap_provision',{company:f.company,person:session.user.user_metadata.full_name||'Administrador'});await start()})}
+async function provision(){
+  try {
+    const plans = await select('ap_subscription_plans');
+    const active = plans.filter(p => p.ativo);
+
+    app.innerHTML = `
+      <div class="auth">
+        <div class="brand">AtendePro Cloud</div>
+        <h2>Cadastrar transportadora</h2>
+        <p>Escolha o plano da sua empresa.</p>
+
+        <form id="prov">
+          <label>Nome da transportadora</label>
+          <input name="company" required>
+
+          <label>Plano mensal</label>
+          <select name="plan" required>
+            <option value="">Selecione um plano</option>
+            ${active.map(p => `
+              <option value="${esc(p.codigo)}">
+                ${esc(p.nome)} - ${Number(p.valor_mensal)
+                .toLocaleString('pt-BR',{
+                  style:'currency',currency:'BRL'
+                })}/mês
+              </option>
+            `).join('')}
+          </select>
+
+          <button type="submit">Criar painel</button>
+        </form>
+
+        <div class="actions">
+          <button class="alt" id="logout">Sair</button>
+        </div>
+      </div>`;
+
+    bind('logout',logout);
+
+    form('prov',async f=>{
+      await rpc('ap_provision_with_plan',{
+        company:f.company,
+        person:session.user.user_metadata.full_name
+          || 'Administrador',
+        plan_code:f.plan
+      });
+      await start();
+    });
+
+  } catch(e){
+    note(e.message);
+  }
+}
 async function logout(){await sb.auth.signOut();org=null;chat=null;auth()}
 const names={aguardando:'Aguardando',em_atendimento:'Em atendimento',resolvido:'Resolvido',finalizado:'Finalizado'};
 async function render(){app.innerHTML=`<div class="shell"><aside><div class="brand">AtendePro</div><p>${esc(org?.name||'Superadministração')}</p>${org?'<button id="inbox">Atendimentos</button><button id="contacts">Contatos</button><button id="team">Equipe</button><button id="billing">Assinatura</button><button id="channel">WhatsApp</button>':''}${admin?'<button id="admin">Superadmin</button>':''}<button id="logout">Sair</button></aside><main id="main"></main></div>`;bind('logout',logout);for(const p of ['inbox','contacts','team','billing','channel','admin'])bind(p,async()=>{page=p;chat=null;await render()});await content()}
