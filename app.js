@@ -97,11 +97,15 @@ if(page==='billing'){
 
         <p>${esc(p.descricao||'')}</p>
 
-        ${member.role==='owner'?`
-          <button type="button"
-            data-plan="${esc(p.codigo)}">
-            ${org.plan===p.nome?'Plano selecionado':'Selecionar plano'}
-          </button>
+       ${String(member?.role||'').trim().toLowerCase()==='owner'?`
+        <button type="button"
+  class="btn-primary"
+  style="width:100%; padding:12px; margin-top:10px;
+  background:#2563eb; color:white; border:none;
+  border-radius:8px; cursor:pointer;"
+  data-plan="${esc(p.codigo)}">
+  ${org.plan===p.nome?'Plano selecionado':'Selecionar plano'}
+</button>
         `:''}
       </div>
     `).join('')}
