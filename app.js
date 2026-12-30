@@ -176,12 +176,12 @@ if(page==='billing'){
         return;
       }
 
-      const {error}=await sb.from('ap_org')
-        .update(dados)
-        .eq('id',oid)
-        .eq('owner_id',session.user.id);
-
-      if(error) throw error;
+      await rpc('ap_salvar_faturamento',{
+  p_org:oid,
+  p_email:dados.billing_email,
+  p_cpf_cnpj:dados.billing_cpf_cnpj,
+  p_phone:dados.billing_phone
+});
 
       Object.assign(org,dados);
       note('Dados de faturamento salvos!');
