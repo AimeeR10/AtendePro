@@ -72,8 +72,10 @@ if(page==='channel'){if(member.role!=='owner'){main.innerHTML='<p>Apenas o admin
 if(page==='contacts'){const cs=await select('ap_contacts',['org_id',oid]);main.innerHTML='<h1>Contatos</h1><div class="panel"><table><tr><th>Nome</th><th>Telefone</th></tr>'+cs.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td></tr>`).join('')+'</table></div>';return;}
 if(page==='team'){const ms=await select('ap_members',['org_id',oid]);main.innerHTML='<h1>Equipe</h1><div class="panel">'+ms.map(m=>`<p>${esc(m.name)} · ${esc(m.role)}</p>`).join('')+'</div>'+(member.role==='owner'?'<div class="panel"><h3>Vincular colaborador</h3><p>O colaborador deve criar e confirmar uma conta primeiro, sem criar transportadora.</p><form id="agent"><label>E-mail</label><input name="email" type="email" required><label>Nome</label><input name="name" required><button type="submit">Vincular</button></form></div>':'');form('agent',async f=>{await rpc('ap_add_agent',{o:oid,email_input:f.email,display_name:f.name});await content()});return;}
 if(page==='billing'){
+
   const plans=await select('ap_subscription_plans');
   const ps=await select('ap_payments',['org_id',oid]);
+
   const active=plans.filter(p=>p.ativo)
     .sort((a,b)=>a.valor_mensal-b.valor_mensal);
 
@@ -86,60 +88,117 @@ if(page==='billing'){
       <p>Status: ${esc(org.status)}</p>
     </div>
 
+    <div class="panel">
+      <h2>Dados de faturamento</h2>
+
+      <form id="billing-form">
+
+        <label>Nome da empresa</label>
+        <input value="${esc(org.name)}" disabled>
+
+        <label>CPF ou CNPJ</label>
+        <input id="billing-cpf"
+          value="${esc(org.billing_cpf_cnpj||'')}"
+          placeholder="Digite o CPF ou CNPJ"
+          required>
+
+        <label>E-mail de faturamento</label>
+        <input id="billing-email" type="email"
+          value="${esc(org.billing_email||'')}"
+          placeholder="financeiro@empresa.com.br"
+          required>
+
+        <label>Telefone</label>
+        <input id="billing-phone" type="tel"
+          value="${esc(org.billing_phone||'')}"
+          placeholder="(00) 00000-0000"
+          required>
+
+        <button type="submit" class="btn-primary">
+          Salvar dados
+        </button>
+
+      </form>
+    </div>
+
     <h2>Escolha seu plano</h2>
 
     ${active.map(p=>`
       <div class="panel">
         <h2>${esc(p.nome)}</h2>
+
         <h3>${Number(p.valor_mensal).toLocaleString(
-          'pt-BR',{style:'currency',currency:'BRL'}
+          'pt-BR',
+          {style:'currency',currency:'BRL'}
         )} / mês</h3>
 
         <p>${esc(p.descricao||'')}</p>
 
-       ${String(member?.role||'').trim().toLowerCase()==='owner'?`
-        <button type="button"
-  class="btn-primary"
-  style="width:100%; padding:12px; margin-top:10px;
-  background:#2563eb; color:white; border:none;
-  border-radius:8px; cursor:pointer;"
-  data-plan="${esc(p.codigo)}">
-  ${org.plan===p.nome?'Plano selecionado':'Selecionar plano'}
-</button>
+        ${String(member?.role||'').trim()
+          .toLowerCase()==='owner'?`
+          <button type="button"
+            class="btn-primary"
+            data-plan="${esc(p.codigo)}">
+            Selecionar plano
+          </button>
         `:''}
+
       </div>
     `).join('')}
 
     <div class="panel">
       <h2>Histórico de pagamentos</h2>
+
       ${ps.length?ps.map(p=>`
         <p>${esc(p.status)} · R$ ${esc(p.amount)}</p>
       `).join(''):'<p>Nenhum pagamento registrado.</p>'}
+
     </div>
   `;
 
-  main.querySelectorAll('[data-plan]').forEach(b=>{
-    b.onclick=async()=>{
-      b.disabled=true;
-      try{
-        await rpc('ap_escolher_plano',{
-          p_org:oid,
-          p_codigo:b.dataset.plan
-        });
+  const form=main.querySelector('#billing-form');
 
-        const os=await select('ap_org',['id',oid]);
-        org=os[0];
+  form.onsubmit=async(e)=>{
+    e.preventDefault();
 
-        await content();
-        note('Plano selecionado com sucesso!');
-      }catch(e){
-        note(e.message);
-        b.disabled=false;
+    try{
+      const dados={
+        billing_cpf_cnpj:form.querySelector('#billing-cpf')
+          .value.replace(/\D/g,''),
+        billing_email:form.querySelector('#billing-email')
+          .value.trim(),
+        billing_phone:form.querySelector('#billing-phone')
+          .value.replace(/\D/g,'')
+      };
+
+      if(![11,14].includes(dados.billing_cpf_cnpj.length)){
+        note('Informe um CPF ou CNPJ válido.');
+        return;
       }
+
+      const {error}=await sb.from('ap_org')
+        .update(dados)
+        .eq('id',oid)
+        .eq('owner_id',session.user.id);
+
+      if(error) throw error;
+
+      Object.assign(org,dados);
+      note('Dados de faturamento salvos!');
+
+    }catch(e){
+      note(e.message);
+    }
+  };
+
+  main.querySelectorAll('[data-plan]').forEach(b=>{
+    b.onclick=()=>{
+      note('Dados de pagamento ainda em configuração.');
     };
   });
 
   return;
+}
 }
 if(page==='inbox'){await inbox()}}
 async function inbox(){const main=document.querySelector('#main');if(!main||!org)return;const oid=org.id;const [cs,chs,ms]=await Promise.all([select('ap_contacts',['org_id',oid]),select('ap_chats',['org_id',oid]),select('ap_members',['org_id',oid])]);cache={cs,chs,ms};chs.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));const c=chs.find(x=>x.id===chat);main.innerHTML=`<h1>Atendimentos</h1><div class="inbox"><div class="panel chatlist"><h3>Conversas</h3>${chs.length?chs.map(x=>{const p=cs.find(y=>y.id===x.contact_id);return `<button data-chat="${x.id}">${esc(p?.name||p?.phone)}<br><span class="pill">${esc(names[x.status])}</span></button>`}).join(''):'<p class="muted">Nenhuma conversa recebida.</p>'}</div><div class="panel" id="detail">${c?'<h3>'+esc(cs.find(x=>x.id===c.contact_id)?.name)+'</h3><p>'+esc(names[c.status])+'</p><div class="actions"><button id="take">Assumir</button><button class="alt" id="resolve">Resolvido</button><button class="alt" id="finish">Finalizar</button><button class="alt" id="reopen">Reabrir</button></div><label>Transferir para</label><select id="target">'+ms.map(m=>`<option value="${m.user_id}">${esc(m.name)}</option>`).join('')+'</select><button class="alt" id="transfer">Transferir</button><div class="messages" id="messages"></div><form id="sendform"><textarea name="body" placeholder="Escreva a mensagem" required maxlength="4096"></textarea><button type="submit">Enviar WhatsApp</button></form>':'<p class="muted">Selecione uma conversa.</p>'}</div></div>`;
