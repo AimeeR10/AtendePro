@@ -72,44 +72,67 @@ if(page==='channel'){if(member.role!=='owner'){main.innerHTML='<p>Apenas o admin
 if(page==='contacts'){const cs=await select('ap_contacts',['org_id',oid]);main.innerHTML='<h1>Contatos</h1><div class="panel"><table><tr><th>Nome</th><th>Telefone</th></tr>'+cs.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td></tr>`).join('')+'</table></div>';return;}
 if(page==='team'){const ms=await select('ap_members',['org_id',oid]);main.innerHTML='<h1>Equipe</h1><div class="panel">'+ms.map(m=>`<p>${esc(m.name)} · ${esc(m.role)}</p>`).join('')+'</div>'+(member.role==='owner'?'<div class="panel"><h3>Vincular colaborador</h3><p>O colaborador deve criar e confirmar uma conta primeiro, sem criar transportadora.</p><form id="agent"><label>E-mail</label><input name="email" type="email" required><label>Nome</label><input name="name" required><button type="submit">Vincular</button></form></div>':'');form('agent',async f=>{await rpc('ap_add_agent',{o:oid,email_input:f.email,display_name:f.name});await content()});return;}
 if(page==='billing'){
+  const plans=await select('ap_subscription_plans');
   const ps=await select('ap_payments',['org_id',oid]);
+  const active=plans.filter(p=>p.ativo)
+    .sort((a,b)=>a.valor_mensal-b.valor_mensal);
 
   main.innerHTML=`
     <h1>Assinatura</h1>
 
     <div class="panel">
-      <h2>Plano contratado</h2>
-
-      <p>Plano: ${esc(org.plan)}</p>
-
+      <h2>Plano atual</h2>
+      <p>Plano: ${esc(org.plan||'Não definido')}</p>
       <p>Status: ${esc(org.status)}</p>
-
-      <p>Vencimento: ${esc(org.due_date||'Não definido')}</p>
-
-      ${member.role==='owner'?`
-        <button id="pay">
-          Assinar via Asaas
-        </button>
-      `:''}
     </div>
+
+    <h2>Escolha seu plano</h2>
+
+    ${active.map(p=>`
+      <div class="panel">
+        <h2>${esc(p.nome)}</h2>
+        <h3>${Number(p.valor_mensal).toLocaleString(
+          'pt-BR',{style:'currency',currency:'BRL'}
+        )} / mês</h3>
+
+        <p>${esc(p.descricao||'')}</p>
+
+        ${member.role==='owner'?`
+          <button type="button"
+            data-plan="${esc(p.codigo)}">
+            ${org.plan===p.nome?'Plano selecionado':'Selecionar plano'}
+          </button>
+        `:''}
+      </div>
+    `).join('')}
 
     <div class="panel">
       <h2>Histórico de pagamentos</h2>
-
       ${ps.length?ps.map(p=>`
-        <p>
-          ${esc(p.status)} ·
-          ${Number(p.amount).toLocaleString('pt-BR',{
-            style:'currency',
-            currency:'BRL'
-          })}
-        </p>
+        <p>${esc(p.status)} · R$ ${esc(p.amount)}</p>
       `).join(''):'<p>Nenhum pagamento registrado.</p>'}
     </div>
   `;
 
-  bind('pay',()=>{
-    note('Integração de cobrança Asaas em configuração.');
+  main.querySelectorAll('[data-plan]').forEach(b=>{
+    b.onclick=async()=>{
+      b.disabled=true;
+      try{
+        await rpc('ap_escolher_plano',{
+          p_org:oid,
+          p_codigo:b.dataset.plan
+        });
+
+        const os=await select('ap_org',['id',oid]);
+        org=os[0];
+
+        await content();
+        note('Plano selecionado com sucesso!');
+      }catch(e){
+        note(e.message);
+        b.disabled=false;
+      }
+    };
   });
 
   return;
