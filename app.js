@@ -192,10 +192,49 @@ if(page==='billing'){
   };
 
   main.querySelectorAll('[data-plan]').forEach(b=>{
-    b.onclick=()=>{
-      note('Dados de pagamento ainda em configuração.');
-    };
-  });
+  b.onclick=async()=>{
+    b.disabled=true;
+    const texto=b.textContent;
+    b.textContent='Gerando pagamento...';
+
+    try{
+      const {data,error}=await sb.functions.invoke(
+        'asaas-payment',
+        {
+          body:{
+            org_id:oid,
+            plan_code:b.dataset.plan
+          }
+        }
+      );
+
+      if(error) throw error;
+      if(!data?.success){
+        throw new Error(data?.error||'Erro ao gerar cobrança');
+      }
+
+      if(data.invoice_url){
+        const link=document.createElement('a');
+        link.href=data.invoice_url;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        link.textContent='Abrir fatura para pagamento';
+        link.className='btn-primary';
+        b.parentElement.appendChild(link);
+
+        note('Cobrança gerada com sucesso!');
+      }else{
+        note('Assinatura criada. Fatura ainda indisponível.');
+      }
+
+    }catch(e){
+      note(e.message||'Não foi possível gerar o pagamento.');
+    }finally{
+      b.disabled=false;
+      b.textContent=texto;
+    }
+  };
+});
 
   return;
 }
